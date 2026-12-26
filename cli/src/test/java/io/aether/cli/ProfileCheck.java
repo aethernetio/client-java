@@ -192,12 +192,24 @@ public final class ProfileCheck {
         var piece = ProfilePublish.piece(7, frame, 0);
         check(ProfilePublish.reply(7, piece).length == 8);
         denied(() -> ProfilePublish.reply(8, piece));
+        var epoch = new byte[16];
+        epoch[0] = 1;
+        for (int length : new int[]{1, 127, 128, 255, 256, 1024, 65535, 65536, 131072}) {
+            var payload = new byte[length];
+            payload[length - 1] = 1;
+            var wire = ProfilePeer.pack(payload, epoch, 1);
+            check(java.util.Arrays.equals(ProfilePeer.unpack(wire), payload));
+            check(ProfilePeer.unpack(java.util.Arrays.copyOf(wire, wire.length - 1)) == null);
+            wire[wire.length - 1] = 1;
+            check(ProfilePeer.unpack(wire) == null);
+        }
+        check(ProfilePeer.unpack(ProfilePeer.pack(new byte[1], epoch, 0)) == null);
         var nonce = "0123456789abcdef0123456789abcdef";
         var reply = (nonce + "{\"deployment\":\"d-test\",\"desired\":1,\"generation\":1}").getBytes(StandardCharsets.UTF_8);
-        check(ProfileHosting.response(reply, nonce).contains("d-test"));
+        check(ProfileHosting.response(reply, nonce).get("deployment").getAsString().equals("d-test"));
         denied(() -> ProfileHosting.response(reply, "0".repeat(32)));
-        var request = ProfileHosting.request("hosting-deploy", new String[]{arguments[0], "fixture", "v1", "1"}, nonce);
-        check(new String(request, StandardCharsets.UTF_8).equals(nonce + "{\"op\":\"deploy\",\"app\":\"fixture\",\"version\":\"v1\",\"instances\":1}"));
+        var request = ProfileHosting.deploymentRequest("hosting-deploy", new String[]{arguments[0], "fixture", "v1", "1"});
+        check(request.toString().equals( "{\"op\":\"deploy\",\"app\":\"fixture\",\"version\":\"v1\",\"instances\":1}"));
     }
 
     public static void main(String[] args) throws Exception {

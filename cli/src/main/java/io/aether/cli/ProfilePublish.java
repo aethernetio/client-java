@@ -112,8 +112,8 @@ final class ProfilePublish {
     }
 
     static byte[] reply(long id, byte[] data) throws IOException {
-        // A successful publication reply carries at most one 64-bit offset.
-        if (data.length < 52 || data.length > 60) throw new IOException();
+        // The largest supported success reply is a length-prefixed space ID.
+        if (data.length < 52 || data.length > 256) throw new IOException();
         var in = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
         if (in.getLong() != id || in.getInt() != data.length - 20 || in.getInt() != 0
                 || in.getInt() != data.length - 20 || in.getInt() != PROTOCOL || in.getInt() != REPLY
@@ -122,15 +122,15 @@ final class ProfilePublish {
         return Arrays.copyOfRange(data, 44, data.length - 8);
     }
 
-    static String call(AetherCloudClient client, String[] args) throws Exception {
-        var service = client.getMessageNode(UUID.fromString(args[0]));
+    static Transport transport(AetherCloudClient client, String[] args) {
+
         var pending = new java.util.concurrent.ConcurrentHashMap<Long, CompletableFuture<byte[]>>();
-        service.toConsumer(data -> {
+        var service = new ProfilePeer(client, UUID.fromString(args[0]), data -> {
             if (data.length < 8) return;
             var response = pending.get(ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).getLong());
             if (response != null) response.complete(data);
         });
-        return publish(args, (command, body) -> {
+        return (command, body) -> {
             long id = ProfileAccounts.RANDOM.nextLong(1, Long.MAX_VALUE);
             var result = new CompletableFuture<byte[]>();
             pending.put(id, result);
@@ -149,6 +149,27 @@ final class ProfilePublish {
             } finally {
                 pending.remove(id);
             }
-        });
+        };
+    }
+
+    static String manage(AetherCloudClient client, String operation, String[] args) throws Exception {
+        var channel = transport(client, args);
+        var data = little(512);
+        String space = client.getUid() + "/" + args[1];
+        if (operation.equals("space-create")) {
+            text(data, args[1]);
+            var reply = channel.exchange(100, Arrays.copyOf(data.array(), data.position()));
+            data.clear();
+            text(data, space);
+            if (!Arrays.equals(reply, Arrays.copyOf(data.array(), data.position()))) throw new IOException();
+            return space;
+        }
+        text(data, space);
+        text(data, args[4].equals("--all") ? "" : args[4]);
+        text(data, args[2]);
+        text(data, args[3]);
+        data.putLong(operation.equals("space-grant") ? 1 : 0);
+        if (channel.exchange(102, Arrays.copyOf(data.array(), data.position())).length != 0) throw new IOException();
+        return "ok";
     }
 }

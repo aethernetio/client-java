@@ -1101,51 +1101,60 @@ public final class AetherCloudClient implements Destroyable {
 
     volatile ClientApiSafeImpl profileVerification;
 
-    /**
-     * Verify the authenticated account before using a restored profile. The server only
-     * answers getBeneficiary for the caller's own UID. The beneficiary value is private.
-     */
+    /** Confirm the server-signed caller identity and the current parent of this UID. */
     public ARFuture<Boolean> verifyProfile(UUID expectedUid, UUID expectedParent) {
-        var result = ARFuture.<Boolean>make();
         if (!expectedUid.equals(getUid()) || expectedParent == null) return ARFuture.of(false);
-        getAuthApiRemote(api -> {
-            var verifier = new ClientApiSafeImpl(null, this) {
-                private boolean parentConfirmed;
-                private boolean ownerConfirmed;
-
-                @Override
-                public synchronized void sendParent(UUID parent) {
-                    if (!expectedParent.equals(parent)) {
+        var result = ARFuture.<Boolean>make();
+        getPeerIdentity().to(identity -> {
+            if (!verifyCaller(expectedUid, identity)) {
+                result.tryDone(false);
+                return;
+            }
+            getAuthApiRemote(api -> {
+                var verifier = new ClientApiSafeImpl(null, this) {
+                    @Override
+                    public void sendParent(UUID parent) {
+                        result.tryDone(expectedParent.equals(parent));
+                    }
+                };
+                synchronized (this) {
+                    if (profileVerification != null || result.isFinalStatus()) {
                         result.tryDone(false);
                         return;
                     }
-                    parentConfirmed = true;
-                    if (ownerConfirmed) result.tryDone(true);
+                    profileVerification = verifier;
                 }
-
-                @Override
-                public synchronized void sendBeneficiary(UUID ignored) {
-                    ownerConfirmed = true;
-                    if (parentConfirmed) result.tryDone(true);
-                }
-            };
-            synchronized (this) {
-                if (profileVerification != null) {
-                    result.tryDone(false);
-                    return;
-                }
-                profileVerification = verifier;
-            }
-            result.addListener(ignored -> profileVerification = null);
-            var remote = api.openClient(expectedUid, context -> verifier, data -> data, "byClient", expectedUid);
-            remote.getParent();
-            remote.getBeneficiary();
-        });
+                result.addListener(ignored -> profileVerification = null);
+                var remote = api.openClient(expectedUid, context -> verifier, data -> data, "byClient", expectedUid);
+                remote.getParent();
+            });
+            flush();
+        }, result::tryError);
         result.timeoutError(12, "Profile verification timed out");
         flush();
         return result;
     }
 
+    private boolean verifyCaller(UUID uid, PeerIdentityCredentials identity) {
+        var data = new io.aether.utils.dataio.DataInOut();
+        io.aether.net.fastMeta.FastMeta.META_UUID.serialize(MetaContext.STUB, uid, data);
+        KeySignPublic.META.serialize(MetaContext.STUB, identity.getPublicKey(), data);
+        byte[] payload = data.toArray();
+        var sign = CryptoUtils.of(identity.getSign());
+        for (var info : clientState.getServerInfoAll()) {
+            var descriptor = info.getDescriptor();
+            if (descriptor == null) continue;
+            for (var signed : descriptor.getSigningKeys()) {
+                var server = CryptoUtils.of(signed);
+                if (server.getKey().getProviderName().equalsIgnoreCase(sign.getProviderName())
+                        && verifySign(server)
+                        && server.getKey().asSignPublic().toSignChecker().checkSign(payload, sign)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
     public ARFuture<ServerApiByUid> getClientApi(UUID uid) {
         ARFuture<ServerApiByUid> result = ARFuture.make();
         getClientApi(uid, result::done);

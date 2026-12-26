@@ -73,7 +73,11 @@ final class ProfileCli {
         var g = profile.grant();
         if (!s.uid().equals(expected)) throw new IOException();
         int count = switch (operation) {
-            case "login", "groups", "create-group" -> 0;
+            case "login", "groups", "create-group", "parent" -> 0;
+            case "space-create", "hosting-workspace-create" -> 2;
+            case "hosting-grant" -> 4;
+            case "hosting-upload", "hosting-revoke" -> 3;
+            case "space-grant", "space-revoke" -> 5;
             case "hosting-status", "hosting-stop", "hosting-restart" -> 3;
             case "hosting-deploy" -> 4;
             case "publish" -> parameters.length == 4 ? 4 : 6;
@@ -82,7 +86,16 @@ final class ProfileCli {
         if (parameters.length != count) throw new IllegalArgumentException();
         if (operation.startsWith("hosting-")) ProfileHosting.validate(operation, parameters);
         if (operation.equals("publish")) ProfilePublish.validate(parameters);
-        accounts.authorize(s, g, operation);
+        if (operation.startsWith("space-")) {
+            uid(parameters[0]);
+            if (!parameters[1].matches("[a-z0-9_-]{1,64}")) throw new IllegalArgumentException();
+            if (!operation.equals("space-create")) {
+                uid(parameters[2]);
+                if (!parameters[3].matches("publish|view|download")
+                        || !parameters[4].matches("[a-z0-9_-]{1,64}|--all")) throw new IllegalArgumentException();
+            }
+        }
+        accounts.authorize(s, g, operation.equals("parent") ? "login" : operation);
         byte[] bytes = decode(g.state());
         try {
             var state = ProfileState.decode(bytes, g.format(), expected, g.parent());
@@ -113,9 +126,14 @@ final class ProfileCli {
             if (groups == null || !expected.equals(client.getUid())) throw new IOException();
             return switch (operation) {
                 case "login" -> expected.toString();
+                case "parent" -> state.getParentUid().toString();
                 case "groups" -> JSON.toJson(groups);
                 case "create-group" -> client.createAccessGroup().get(15_000).getId().toString();
-                case "publish" -> ProfilePublish.call(client, parameters);
+                case "publish" -> ProfilePublish.publish(parameters, ProfilePublish.transport(client, parameters));
+                case "space-create", "space-grant", "space-revoke" ->
+                        ProfilePublish.manage(client, operation, parameters);
+                case "hosting-workspace-create", "hosting-grant", "hosting-revoke", "hosting-upload" ->
+                        ProfileHosting.call(client, operation, parameters);
                 case "hosting-status", "hosting-stop", "hosting-restart", "hosting-deploy" ->
                         ProfileHosting.call(client, operation, parameters);
                 default -> throw new IllegalArgumentException();
