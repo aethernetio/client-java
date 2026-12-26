@@ -1099,6 +1099,53 @@ public final class AetherCloudClient implements Destroyable {
     }
 
 
+    volatile ClientApiSafeImpl profileVerification;
+
+    /**
+     * Verify the authenticated account before using a restored profile. The server only
+     * answers getBeneficiary for the caller's own UID. The beneficiary value is private.
+     */
+    public ARFuture<Boolean> verifyProfile(UUID expectedUid, UUID expectedParent) {
+        var result = ARFuture.<Boolean>make();
+        if (!expectedUid.equals(getUid()) || expectedParent == null) return ARFuture.of(false);
+        getAuthApiRemote(api -> {
+            var verifier = new ClientApiSafeImpl(null, this) {
+                private boolean parentConfirmed;
+                private boolean ownerConfirmed;
+
+                @Override
+                public synchronized void sendParent(UUID parent) {
+                    if (!expectedParent.equals(parent)) {
+                        result.tryDone(false);
+                        return;
+                    }
+                    parentConfirmed = true;
+                    if (ownerConfirmed) result.tryDone(true);
+                }
+
+                @Override
+                public synchronized void sendBeneficiary(UUID ignored) {
+                    ownerConfirmed = true;
+                    if (parentConfirmed) result.tryDone(true);
+                }
+            };
+            synchronized (this) {
+                if (profileVerification != null) {
+                    result.tryDone(false);
+                    return;
+                }
+                profileVerification = verifier;
+            }
+            result.addListener(ignored -> profileVerification = null);
+            var remote = api.openClient(expectedUid, context -> verifier, data -> data, "byClient", expectedUid);
+            remote.getParent();
+            remote.getBeneficiary();
+        });
+        result.timeoutError(12, "Profile verification timed out");
+        flush();
+        return result;
+    }
+
     public ARFuture<ServerApiByUid> getClientApi(UUID uid) {
         ARFuture<ServerApiByUid> result = ARFuture.make();
         getClientApi(uid, result::done);

@@ -91,7 +91,7 @@ public class ClientStateInMemory implements ClientState, ToString {
         sb.add("uid: ").add(uid).add("\n");
         sb.add("alias: ").add(alias).add("\n");
         sb.add("parent: ").add(parentUid).add("\n");
-        sb.add("master key: ").add(masterKey).add("\n");
+        sb.add("master key: [redacted]\n");
         sb.add("crypto lib: ").add(cryptoLib).add("\n");
         sb.add("cloud: ").add(getCloud(uid)).add("\n");
         for (var c : getCloud(uid).toCloud().getData()) {

@@ -1,0 +1,141 @@
+package io.aether.cli;
+
+import io.aether.cloud.client.AetherCloudClient;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+
+final class ProfilePublish {
+    private static final int PROTOCOL = 0x534e0001;
+    private static final int BEGIN = 18, CHUNK = 19, FINISH = 20, PROMOTE = 21, REPLY = 90;
+    private static final int BLOCK = 48 * 1024;
+    private static final int MAX_FILE = 128 * 1024 * 1024;
+
+    interface Transport {
+        byte[] exchange(int command, byte[] body) throws Exception;
+    }
+
+    static void validate(String[] args) {
+        ProfileCli.uid(args[0]);
+        if (!args[1].matches("[a-z0-9_-]{1,64}") || !args[3].matches("[a-z0-9_-]{1,64}")
+                || !args[2].matches("windows|android") || !args[5].matches("beta|stable")
+                || !Files.isRegularFile(Path.of(args[4]))) throw new IllegalArgumentException();
+    }
+
+    private static ByteBuffer little(int capacity) {
+        return ByteBuffer.allocate(capacity).order(ByteOrder.LITTLE_ENDIAN);
+    }
+
+    private static void text(ByteBuffer out, String value) {
+        byte[] data = value.getBytes(StandardCharsets.UTF_8);
+        out.putLong(data.length).put(data);
+    }
+
+    private static long offset(byte[] reply) throws IOException {
+        if (reply.length != 8) throw new IOException();
+        return ByteBuffer.wrap(reply).order(ByteOrder.LITTLE_ENDIAN).getLong();
+    }
+
+    static String publish(String[] args, Transport transport) throws Exception {
+        Path path = Path.of(args[4]);
+        long size = Files.size(path);
+        if (size <= 0 || size > MAX_FILE) throw new IOException();
+        var hash = MessageDigest.getInstance("SHA-256");
+        try (var file = Files.newInputStream(path)) {
+            var buffer = new byte[BLOCK];
+            for (int n; (n = file.read(buffer)) != -1;) hash.update(buffer, 0, n);
+        }
+        var digest = HexFormat.of().formatHex(hash.digest());
+        var data = little(BLOCK + 512);
+        text(data, args[1]);
+        text(data, ""); // UID-only service authorization
+        text(data, args[2]);
+        text(data, args[3]);
+        int prefix = data.position();
+        data.putLong(size);
+        text(data, digest);
+        data.putLong(1);
+        long position = offset(transport.exchange(BEGIN, Arrays.copyOf(data.array(), data.position())));
+        if (position < 0 || position > size) throw new IOException();
+        try (var file = Files.newInputStream(path)) {
+            file.skipNBytes(position);
+            while (position < size) {
+                int length = (int) Math.min(BLOCK, size - position);
+                data.position(prefix);
+                data.putLong(position).putLong(length);
+                if (file.readNBytes(data.array(), data.position(), length) != length) throw new IOException();
+                position += length;
+                if (offset(transport.exchange(CHUNK, Arrays.copyOf(data.array(), data.position() + length)))
+                        != position) throw new IOException();
+            }
+            if (file.read() != -1) throw new IOException();
+        }
+        if (transport.exchange(FINISH, Arrays.copyOf(data.array(), prefix)).length != 0) throw new IOException();
+        data.position(prefix);
+        text(data, args[5]);
+        if (transport.exchange(PROMOTE, Arrays.copyOf(data.array(), data.position())).length != 0) throw new IOException();
+        return digest;
+    }
+
+    static byte[] frame(long id, int command, byte[] body) {
+        return little(32 + body.length).putInt(PROTOCOL).putInt(command).putInt(0).putLong(0)
+                .putInt(body.length).put(body).putLong(id).array();
+    }
+
+    static byte[] piece(long id, byte[] frame, int start) {
+        int count = Math.min(1024, frame.length - start);
+        return little(20 + count).putLong(id).putInt(frame.length).putInt(start).putInt(count)
+                .put(frame, start, count).array();
+    }
+
+    static byte[] reply(long id, byte[] data) throws IOException {
+        // A successful publication reply carries at most one 64-bit offset.
+        if (data.length < 52 || data.length > 60) throw new IOException();
+        var in = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+        if (in.getLong() != id || in.getInt() != data.length - 20 || in.getInt() != 0
+                || in.getInt() != data.length - 20 || in.getInt() != PROTOCOL || in.getInt() != REPLY
+                || in.getInt() != 0 || in.getLong() != 0 || in.getInt() != data.length - 52
+                || in.getLong(data.length - 8) != id) throw new IOException();
+        return Arrays.copyOfRange(data, 44, data.length - 8);
+    }
+
+    static String call(AetherCloudClient client, String[] args) throws Exception {
+        var service = client.getMessageNode(UUID.fromString(args[0]));
+        var pending = new java.util.concurrent.ConcurrentHashMap<Long, CompletableFuture<byte[]>>();
+        service.toConsumer(data -> {
+            if (data.length < 8) return;
+            var response = pending.get(ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).getLong());
+            if (response != null) response.complete(data);
+        });
+        return publish(args, (command, body) -> {
+            long id = ProfileAccounts.RANDOM.nextLong();
+            var result = new CompletableFuture<byte[]>();
+            pending.put(id, result);
+            try {
+                var frame = frame(id, command, body);
+                for (int start = 0; start < frame.length; start += 1024) {
+                    service.send(piece(id, frame, start));
+                    client.flush();
+                }
+                var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(45);
+                while (!result.isDone() && System.nanoTime() < deadline) {
+                    client.flush();
+                    Thread.sleep(20);
+                }
+                return reply(id, result.get(0, TimeUnit.MILLISECONDS));
+            } finally {
+                pending.remove(id);
+            }
+        });
+    }
+}

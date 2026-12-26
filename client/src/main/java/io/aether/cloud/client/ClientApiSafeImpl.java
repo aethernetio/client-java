@@ -230,7 +230,10 @@ class ClientApiSafeImpl implements ClientApiSafe, ServerApiByUidClient {
         stream
                 .asIn()
                 .keys(
-                        ctx -> this,
+                        ctx -> {
+                            var verifier = client.profileVerification;
+                            return verifier != null && uid.equals(client.getUid()) ? verifier : this;
+                        },
                         "byClient",
                         uid
                 )
