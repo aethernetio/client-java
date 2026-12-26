@@ -27,6 +27,15 @@ final class ProfilePublish {
 
     static void validate(String[] args) {
         ProfileCli.uid(args[0]);
+        if (args.length == 4) {
+            var space = args[1].split("/", -1);
+            if (space.length != 2 || !space[1].matches("[a-z0-9_-]{1,64}")
+                    || !args[2].matches("[a-z0-9_-]{1,64}") || !Files.isRegularFile(Path.of(args[3]))) {
+                throw new IllegalArgumentException();
+            }
+            ProfileCli.uid(space[0]);
+            return;
+        }
         if (!args[1].matches("[a-z0-9_-]{1,64}") || !args[3].matches("[a-z0-9_-]{1,64}")
                 || !args[2].matches("windows|android") || !args[5].matches("beta|stable")
                 || !Files.isRegularFile(Path.of(args[4]))) throw new IllegalArgumentException();
@@ -47,7 +56,8 @@ final class ProfilePublish {
     }
 
     static String publish(String[] args, Transport transport) throws Exception {
-        Path path = Path.of(args[4]);
+        boolean space = args.length == 4;
+        Path path = Path.of(args[space ? 3 : 4]);
         long size = Files.size(path);
         if (size <= 0 || size > MAX_FILE) throw new IOException();
         var hash = MessageDigest.getInstance("SHA-256");
@@ -58,14 +68,16 @@ final class ProfilePublish {
         var digest = HexFormat.of().formatHex(hash.digest());
         var data = little(BLOCK + 512);
         text(data, args[1]);
-        text(data, ""); // UID-only service authorization
-        text(data, args[2]);
-        text(data, args[3]);
+        if (!space) {
+            text(data, "");
+            text(data, args[2]);
+        }
+        text(data, args[space ? 2 : 3]);
         int prefix = data.position();
         data.putLong(size);
         text(data, digest);
-        data.putLong(1);
-        long position = offset(transport.exchange(BEGIN, Arrays.copyOf(data.array(), data.position())));
+        if (!space) data.putLong(1);
+        long position = offset(transport.exchange(space ? 103 : BEGIN, Arrays.copyOf(data.array(), data.position())));
         if (position < 0 || position > size) throw new IOException();
         try (var file = Files.newInputStream(path)) {
             file.skipNBytes(position);
@@ -75,12 +87,13 @@ final class ProfilePublish {
                 data.putLong(position).putLong(length);
                 if (file.readNBytes(data.array(), data.position(), length) != length) throw new IOException();
                 position += length;
-                if (offset(transport.exchange(CHUNK, Arrays.copyOf(data.array(), data.position() + length)))
+                if (offset(transport.exchange(space ? 104 : CHUNK, Arrays.copyOf(data.array(), data.position() + length)))
                         != position) throw new IOException();
             }
             if (file.read() != -1) throw new IOException();
         }
-        if (transport.exchange(FINISH, Arrays.copyOf(data.array(), prefix)).length != 0) throw new IOException();
+        if (transport.exchange(space ? 105 : FINISH, Arrays.copyOf(data.array(), prefix)).length != 0) throw new IOException();
+        if (space) return digest;
         data.position(prefix);
         text(data, args[5]);
         if (transport.exchange(PROMOTE, Arrays.copyOf(data.array(), data.position())).length != 0) throw new IOException();
@@ -118,7 +131,7 @@ final class ProfilePublish {
             if (response != null) response.complete(data);
         });
         return publish(args, (command, body) -> {
-            long id = ProfileAccounts.RANDOM.nextLong();
+            long id = ProfileAccounts.RANDOM.nextLong(1, Long.MAX_VALUE);
             var result = new CompletableFuture<byte[]>();
             pending.put(id, result);
             try {

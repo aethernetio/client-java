@@ -158,6 +158,36 @@ public final class ProfileCheck {
         });
         check(step[0] == 5 && digest.equals(digest(artifact)));
         denied(() -> ProfilePublish.publish(arguments, (cmd, body) -> new byte[]{1}));
+        var space = new String[]{arguments[0], UUID.randomUUID() + "/fixture", "v1", file.toString()};
+        ProfilePublish.validate(space);
+        var ops = new int[]{103, 104, 104, 105};
+        step[0] = 0;
+        position[0] = 0;
+        check(ProfilePublish.publish(space, (command, body) -> {
+            check(command == ops[step[0]++]);
+            var data = ByteBuffer.wrap(body).order(ByteOrder.LITTLE_ENDIAN);
+            for (int n : new int[]{1, 2}) {
+                int len = (int)data.getLong();
+                var value = new byte[len];
+                data.get(value);
+                check(space[n].equals(new String(value, StandardCharsets.UTF_8)));
+            }
+            if (command == 105) {
+                check(position[0] == artifact.length && !data.hasRemaining());
+                return new byte[0];
+            }
+            if (command == 103) {
+                check(data.getLong() == artifact.length && data.getLong() == 64 && data.remaining() == 64);
+                check(digest.equals(new String(body, data.position(), data.remaining(), StandardCharsets.US_ASCII)));
+            } else {
+                check(data.getLong() == position[0]);
+                int count = (int)data.getLong();
+                check(data.remaining() == count);
+                position[0] += count;
+            }
+            return ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(position[0]).array();
+        }).equals(digest));
+        check(step[0] == ops.length);
         var frame = ProfilePublish.frame(7, 90, new byte[8]);
         var piece = ProfilePublish.piece(7, frame, 0);
         check(ProfilePublish.reply(7, piece).length == 8);

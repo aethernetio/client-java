@@ -76,7 +76,7 @@ final class ProfileCli {
             case "login", "groups", "create-group" -> 0;
             case "hosting-status", "hosting-stop", "hosting-restart" -> 3;
             case "hosting-deploy" -> 4;
-            case "publish" -> 6;
+            case "publish" -> parameters.length == 4 ? 4 : 6;
             default -> throw new IllegalArgumentException();
         };
         if (parameters.length != count) throw new IllegalArgumentException();
@@ -94,7 +94,13 @@ final class ProfileCli {
 
     static String connect(ClientStateInMemory state, String operation, String[] parameters) throws Exception {
         UUID expected = state.getUid();
-        var client = new AetherCloudClient(state);
+        var client = new AetherCloudClient(state, "profile", server -> {
+            try {
+                return server.getIpAddress().getURI(io.aether.api.common.AetherCodec.TCP);
+            } catch (IllegalStateException noTcp) {
+                return null;
+            }
+        });
         try {
             var connection = client.connect();
             if (!connection.waitSuccessful(20_000) || !connection.isDone()) throw new IOException();
