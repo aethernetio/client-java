@@ -53,6 +53,7 @@ public final class AetherCloudClient implements Destroyable {
 
     private static final int RECOVERY_RETRY_DELAY_MS = 10000;
     private static final URI DEFAULT_REG_URI = URI.create("tcp://registration.aethernet.io:9010");
+    public final CreditRequests credits = new CreditRequests();
     public final AFuture startFuture = AFuture.make();
     public final EventConsumer<MessageNode> onClientStream = new EventConsumerWithQueue<>();
     public final Destroyer destroyer = new Destroyer(getClass().getSimpleName());

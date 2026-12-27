@@ -478,4 +478,38 @@ class ClientApiSafeImpl implements ClientApiSafe, ServerApiByUidClient {
         }
     }
 
+    @Override
+    public void sendCreditBalance(UUID id, long available, long reserved) {
+        client.credits.reply(id, new CreditRequests.Balance(available, reserved));
+    }
+
+    @Override
+    public void sendCreditTerms(UUID id, UUID service, CreditTerms terms) {
+        client.credits.reply(id, new CreditRequests.Quote(service, terms));
+    }
+
+    @Override
+    public void sendCreditCheck(CreditCheckResult check) {
+        client.credits.reply(check.getId(), check);
+    }
+
+    @Override
+    public void sendCreditAck(UUID id) {
+        client.credits.reply(id, new CreditRequests.Ack(id));
+    }
+
+    @Override
+    public void sendCreditError(UUID id, String code) {
+        client.credits.reject(id, code);
+    }
+
+    @Override
+    public void sendCreditOffers(UUID id, UUID service, CreditProposal[] offers) {
+        client.credits.reply(id, new CreditRequests.Offers(service, offers));
+    }
+
+    @Override
+    public void sendAetherUsage(UUID id, long uidMilliseconds, long sentBytes, long receivedBytes) {
+        client.credits.reply(id, new CreditRequests.Usage(uidMilliseconds, sentBytes, receivedBytes));
+    }
 }

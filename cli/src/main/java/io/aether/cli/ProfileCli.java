@@ -73,7 +73,11 @@ final class ProfileCli {
         var g = profile.grant();
         if (!s.uid().equals(expected)) throw new IOException();
         int count = switch (operation) {
-            case "login", "groups", "create-group", "parent" -> 0;
+            case "login", "groups", "create-group", "parent", "credit-balance" -> 0;
+            case "credit-terms", "credit-check", "credit-redeem", "credit-cancel" -> 1;
+            case "credit-register" -> 2;
+            case "credit-allowance" -> 3;
+            case "credit-issue" -> 8;
             case "space-create", "hosting-workspace-create" -> 2;
             case "hosting-grant" -> 4;
             case "hosting-upload", "hosting-revoke" -> 3;
@@ -125,6 +129,9 @@ final class ProfileCli {
             var groups = pending.get(15_000);
             if (groups == null || !expected.equals(client.getUid())) throw new IOException();
             return switch (operation) {
+                case "credit-balance", "credit-terms", "credit-check", "credit-redeem", "credit-cancel",
+                     "credit-register", "credit-allowance", "credit-issue" ->
+                        CreditCli.execute(client, operation, parameters);
                 case "login" -> expected.toString();
                 case "parent" -> state.getParentUid().toString();
                 case "groups" -> JSON.toJson(groups);
