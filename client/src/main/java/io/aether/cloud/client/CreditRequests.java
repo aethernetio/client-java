@@ -29,6 +29,21 @@ public final class CreditRequests {
         if (result != null) result.completeExceptionally(new IOException("Credit request rejected: " + code));
     }
 
+    /** Forward the original correlation ID without blocking the proxy's event loop. */
+    public CompletableFuture<Object> forward(AetherCloudClient client, UUID id, Consumer<AuthorizedApi> action) {
+        var result = new CompletableFuture<Object>();
+        if (pending.putIfAbsent(id, result) != null) {
+            return CompletableFuture.failedFuture(new IllegalStateException("Duplicate pending ID"));
+        }
+        result.orTimeout(15, TimeUnit.SECONDS).whenComplete((reply, error) -> pending.remove(id, result));
+        try {
+            client.withAuthApi(action::accept);
+        } catch (RuntimeException e) {
+            result.completeExceptionally(e);
+        }
+        return result;
+    }
+
     <T> T request(AetherCloudClient client, UUID id, Class<T> type, Consumer<AuthorizedApi> action)
             throws Exception {
         var result = new CompletableFuture<Object>();
