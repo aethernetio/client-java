@@ -103,6 +103,9 @@ public class CLI {
     }
 
     public static void main(String... aa) {
+        if (aa.length > 0 && aa[0].equals("profile")) {
+            System.exit(ProfileCli.mainCommand(aa));
+        }
         var cli = new CLI(aa);
         try {
             // Блокируем основной поток до завершения асинхронной команды.
