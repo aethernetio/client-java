@@ -67,6 +67,9 @@ public final class AetherCloudClient implements Destroyable {
     public final BMap<UUID, AccessGroup> accessGroups = RCol.bMap("AccessGroupsCache");
     public final BMap<UUID, Set<UUID>> allAccessedClients = RCol.bMap("AllAccessedClientsCache");
     public final BMap<AccessCheckPair, Boolean> accessCheckCache = RCol.bMap("AccessCheckCache");
+    public final EventConsumer<AccessCheckResult[]> onAccessChecks = new EventConsumer<>();
+    public final EventConsumer<AccessCheckResult> onAccessCheck = new EventConsumer<>();
+    public final EventConsumer<UUID> onAccessAck = new EventConsumer<>();
     final long lastSecond;
     final Map<UUID, MessageNode> messageNodeMap = new ConcurrentHashMap<>();
     final EventConsumer<UUID> onNewChild = new EventConsumer<>();
@@ -88,9 +91,6 @@ public final class AetherCloudClient implements Destroyable {
     public final io.aether.utils.slots.AMFuture<io.aether.api.common.ServerDescriptorWithGeo[]> serversMFuture
             = new io.aether.utils.slots.AMFuture<>();
 
-
-    private final java.util.Map<java.util.UUID, io.aether.utils.slots.AMFuture<io.aether.api.clientserverapi.WebRtcSession>> webRtcSessionsByUid
-            = new java.util.concurrent.ConcurrentHashMap<>();
 
     public final io.aether.utils.slots.AMFuture<java.util.UUID> newAccessGroupIdMFuture
             = new io.aether.utils.slots.AMFuture<>();
@@ -169,105 +169,6 @@ public final class AetherCloudClient implements Destroyable {
             = RCol.bMap("AddToAccessGroupResultsCache");
     public final BMap<io.aether.utils.tuples.Tuple2<java.util.UUID, java.util.UUID>, Boolean> removeFromAccessGroupResults
             = RCol.bMap("RemoveFromAccessGroupResultsCache");
-
-
-
-
-
-
-
-
-    private final AtomicReference<ConnectionPeer> connectionPeer = new AtomicReference<>();
-
-    /** uids for which a LAN probe was requested before the peer stack started. */
-    private final java.util.Set<UUID> pendingProbes = java.util.concurrent.ConcurrentHashMap.newKeySet();
-
-
-    public ConnectionPeer getConnectionPeer() {
-        return connectionPeer.get();
-    }
-
-
-    /**
-     * Pin the long-term signing public key for a peer UID.
-     */
-
-
-    /**
-     * Invoked by {@link PeerIdentityManager} once the server-signed uid
-     * credential has been issued and persisted. From this point on the
-     * peer-to-peer stack may be started.
-     */
-
-    void onPeerIdentityReady(PeerIdentityCredentials[] creds) {
-        if (creds == null || creds.length == 0 || destroyer.isDestroyed()) {
-            return;
-        }
-        ensureConnectionPeer(creds);
-    }
-
-
-    /**
-     * Lazily create the {@link ConnectionPeer} that runs the peer-to-peer
-     * broadcast / handshake stack. Idempotent.
-     */
-
-
-    private void ensureConnectionPeer(PeerIdentityCredentials[] creds) {
-        if (destroyer.isDestroyed()) {
-            return;
-        }
-        if (connectionPeer.get() != null) {
-            return;
-        }
-        ConnectionPeer fresh = new ConnectionPeer(this, creds);
-
-        if (connectionPeer.compareAndSet(null, fresh)) {
-            try {
-                fresh.start();
-
-                destroyer.add(fresh::close);
-                for (UUID pending : pendingProbes) {
-                    try {
-                        fresh.ensureProbing(pending);
-                    } catch (RuntimeException e) {
-                        Log.warn("pending LAN probe failed", e);
-                    }
-                }
-                pendingProbes.clear();
-
-            } catch (RuntimeException error) {
-                connectionPeer.compareAndSet(fresh, null);
-                try {
-                    fresh.close();
-                } catch (RuntimeException ignored) {
-                }
-                Log.warn("ConnectionPeer start failed; peer-to-peer unavailable", error);
-            }
-            return;
-        }
-        try {
-            fresh.close();
-        } catch (RuntimeException ignored) {
-        }
-    }
-
-
-
-
-    public void probeLanFor(UUID targetUid) {
-        ConnectionPeer peer = connectionPeer.get();
-        Log.info("probeLanFor: called",
-                "targetUid", targetUid,
-                "connectionPeer", peer == null ? "null" : "present",
-                "myUid", clientState.getUid());
-        if (peer != null) {
-            peer.ensureProbing(targetUid);
-        } else {
-            pendingProbes.add(targetUid);
-            Log.info("probeLanFor: queued until ConnectionPeer starts", "targetUid", targetUid);
-        }
-    }
 
 
 
@@ -393,15 +294,7 @@ public final class AetherCloudClient implements Destroyable {
             forceUpdateStateFromCache().to(state::saveState);
         });
 
-        startFuture.to(() -> {
-            var idFuture = peerIdentityManager.getOrIssue();
-            idFuture.onError(e -> Log.warn(
-                    "Peer identity issuance failed; will retry on demand",
-                    "error", String.valueOf(e)));
-        });
-
     }
-
 
     private void closeConnections() {
         connections.values().forEach(c -> c.destroy(true));
@@ -1022,67 +915,6 @@ public final class AetherCloudClient implements Destroyable {
     public boolean verifySign(SignedKey signedKey) {
         return CryptoUtils.verifySign(signedKey, clientState.getRootSigners());
     }
-
-
-    public ARFuture<io.aether.api.clientserverapi.WebRtcSession> requestWebRtcSession(UUID uid) {
-        io.aether.utils.slots.AMFuture<io.aether.api.clientserverapi.WebRtcSession> future =
-                webRtcSessionsByUid.computeIfAbsent(uid, k -> new io.aether.utils.slots.AMFuture<>());
-        ARFuture<io.aether.api.clientserverapi.WebRtcSession> result = future.mapToARFuture();
-        result.timeoutError(timeout1, "Timeout WebRTC session " + uid);
-        result.onError(e -> webRtcSessionsByUid.remove(uid, future));
-        getServerDescriptorForUid(uid, sd -> {
-            ConnectionWork connection = connections.get(sd.getId());
-            if (connection == null) connection = getConnection(sd);
-            connection.authorizedApi.requestWebRtcSession(uid);
-        });
-        return result;
-    }
-
-    /** Called from {@code ClientApiSafeImpl.sendWebRtcSession}: routes an incoming
-     *  signaling message to the request that is waiting for it. */
-    void onWebRtcSessionReceived(UUID fromUid, io.aether.api.clientserverapi.WebRtcSession session) {
-        webRtcSessionsByUid.computeIfPresent(fromUid, (k, f) -> {
-            if (!f.isDone()) f.set(session);
-            return null;
-        });
-    }
-
-    /** Publishes our local WebRTC session to every server in our own cloud. */
-    public AFuture publishWebRtcSession(io.aether.api.clientserverapi.WebRtcSession session) {
-        AFuture result = AFuture.make();
-        UUID uid = getUid();
-        if (uid == null) {
-            result.error(new IllegalStateException("Client is not registered"));
-            return result;
-        }
-        getCloud(uid).to(cloud -> {
-            if (cloud == null || cloud.getData().length == 0) {
-                result.error(new IllegalStateException("Client cloud is empty"));
-                return;
-            }
-            List<AFuture> publishes = new ArrayList<>();
-            for (short serverIdShort : cloud.getData()) {
-                int serverId = (int) serverIdShort;
-                AFuture published = AFuture.make();
-                publishes.add(published);
-                servers.getFuture(serverId).to(descriptor -> {
-                    try {
-                        ConnectionWork connection = connections.get(serverId);
-                        if (connection == null) connection = getConnection(descriptor);
-                        connection.authorizedApi.publishWebRtcSession(session);
-                        published.done();
-                    } catch (RuntimeException ex) {
-                        published.error(ex);
-                    }
-                }, timeout1, () -> published.error(
-                        new java.util.concurrent.TimeoutException("publish timeout server=" + serverId)));
-            }
-            AFuture.all(publishes.toArray(new AFuture[0])).to(result::done, result::error);
-        }, timeout1, () -> result.error(
-                new java.util.concurrent.TimeoutException("Cloud lookup for publishWebRtcSession")));
-        return result;
-    }
-
 
 
     public ARFuture<ServerDescriptorWithGeo[]> getServers() {

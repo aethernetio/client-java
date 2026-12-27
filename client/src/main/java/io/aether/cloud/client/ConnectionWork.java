@@ -352,21 +352,6 @@ public class ConnectionWork extends Connection<ClientApiUnsafe, LoginApiRemote> 
             }
 
 
-            // Peer-first attempt: always try to drain the node's buffer via
-            // the peer link first. If the link is up, everything is
-            // delivered directly and we skip the cloud path entirely.
-            if (messageNode.tryFlushAllViaPeer()) {
-                continue;
-            }
-            // If a probe is still in its grace window, hold the node for a
-            // bit longer so the LAN handshake can finish. After the window
-            // expires we fall through to the ordinary cloud path.
-            if (messageNode.isPeerProbeGraceActive()) {
-                continue;
-            }
-
-
-
             List<Tuple2<byte[], AFuture>> nodeMessages =
                     new ArrayList<>();
             int currentBatchSize = 0;

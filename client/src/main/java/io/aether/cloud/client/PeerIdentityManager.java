@@ -59,7 +59,6 @@ final class PeerIdentityManager implements Destroyable {
                 return existing.future;
             }
             if (persisted != null) {
-                client.onPeerIdentityReady(persisted);
                 return ARFuture.of(persisted[0]);
             }
             Attempt created = new Attempt();
@@ -99,7 +98,6 @@ final class PeerIdentityManager implements Destroyable {
         if (revalidated != null) {
             if (attempt.state.compareAndSet(AttemptState.ACTIVE, AttemptState.COMMITTING)) {
                 inFlight.compareAndSet(attempt, null);
-                client.onPeerIdentityReady(revalidated);
                 attempt.future.tryDone(revalidated[0]);
             }
             return;
@@ -211,7 +209,6 @@ final class PeerIdentityManager implements Destroyable {
                 throw persistError;
             }
             inFlight.compareAndSet(attempt, null);
-            client.onPeerIdentityReady(creds);
             attempt.future.tryDone(creds[0]);
         } catch (RuntimeException e) {
             inFlight.compareAndSet(attempt, null);
