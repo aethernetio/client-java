@@ -16,6 +16,8 @@ final class CreditCli {
         var response = switch (operation) {
             case "credit-balance" -> credits.balance(client);
             case "credit-terms" -> credits.terms(client, ProfileCli.uid(args[0]));
+            case "credit-beneficiary" -> credits.beneficiary(client, id(args[0]),
+                    ProfileCli.uid(args[1]), ProfileCli.uid(args[2]));
             case "credit-register" -> credits.register(client, id(args[0]), ProfileCli.uid(args[1]));
             case "credit-allowance" -> credits.allowance(client, id(args[0]), ProfileCli.uid(args[1]),
                     Long.parseLong(args[2]));

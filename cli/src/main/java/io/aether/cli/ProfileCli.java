@@ -83,8 +83,13 @@ final class ProfileCli {
             case "hosting-upload", "hosting-revoke" -> 3;
             case "space-grant", "space-revoke" -> 5;
             case "hosting-status", "hosting-stop", "hosting-restart" -> 3;
-            case "hosting-deploy" -> 4;
-            case "publish" -> parameters.length == 4 ? 4 : 6;
+            case "hosting-deploy" -> parameters.length == 5 ? 5 : 4;
+            case "credit-settle" -> 5;
+            case "credit-beneficiary" -> 3;
+            case "publish" -> switch (parameters.length) {
+                case 4, 5, 6 -> parameters.length;
+                default -> throw new IllegalArgumentException();
+            };
             default -> throw new IllegalArgumentException();
         };
         if (parameters.length != count) throw new IllegalArgumentException();
@@ -99,11 +104,24 @@ final class ProfileCli {
                         || !parameters[4].matches("[a-z0-9_-]{1,64}|--all")) throw new IllegalArgumentException();
             }
         }
-        accounts.authorize(s, g, operation.equals("parent") ? "login" : operation);
+        boolean paid = parameters.length == 5 && (operation.equals("publish") || operation.equals("hosting-deploy"));
+        String authorization = operation.equals("parent") ? "login" : operation;
+        if (operation.equals("credit-settle")) {
+            authorization = parameters[0].equals("verify") ? "credit-check" : "credit-redeem";
+        }
+        accounts.authorize(s, g, authorization);
         byte[] bytes = decode(g.state());
         try {
             var state = ProfileState.decode(bytes, g.format(), expected, g.parent());
-            return session.execute(state, operation, parameters);
+            try {
+                return session.execute(state, operation, parameters);
+            } catch (PaymentRefused refusal) {
+                if (!paid) throw refusal;
+                accounts.authorize(s, g, "credit-cancel");
+                var restored = ProfileState.decode(bytes, g.format(), expected, g.parent());
+                session.execute(restored, "credit-cancel", new String[]{parameters[4]});
+                throw new PaymentRefused(true);
+            }
         } finally {
             Arrays.fill(bytes, (byte) 0);
         }
@@ -129,6 +147,8 @@ final class ProfileCli {
             var groups = pending.get(15_000);
             if (groups == null || !expected.equals(client.getUid())) throw new IOException();
             return switch (operation) {
+                case "credit-settle" -> ServiceSettlement.execute(client, parameters);
+                case "credit-beneficiary" -> CreditCli.execute(client, operation, parameters);
                 case "credit-balance", "credit-terms", "credit-check", "credit-redeem", "credit-cancel",
                      "credit-register", "credit-allowance", "credit-issue" ->
                         CreditCli.execute(client, operation, parameters);
@@ -172,6 +192,9 @@ final class ProfileCli {
             }
             System.out.println(result);
             return 0;
+        } catch (PaymentRefused refusal) {
+            System.err.println(refusal.refunded ? "Service refused. Check cancelled." : "Service refused.");
+            return 2;
         } catch (Exception | LinkageError e) {
             System.err.println("Profile operation failed. Check selection, authorization, state and connectivity.");
             return 1;

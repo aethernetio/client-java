@@ -27,7 +27,8 @@ final class ProfilePublish {
 
     static void validate(String[] args) {
         ProfileCli.uid(args[0]);
-        if (args.length == 4) {
+        if (args.length == 4 || args.length == 5) {
+            if (args.length == 5) ProfileCli.uid(args[4]);
             var space = args[1].split("/", -1);
             if (space.length != 2 || !space[1].matches("[a-z0-9_-]{1,64}")
                     || !args[2].matches("[a-z0-9_-]{1,64}") || !Files.isRegularFile(Path.of(args[3]))) {
@@ -56,7 +57,7 @@ final class ProfilePublish {
     }
 
     static String publish(String[] args, Transport transport) throws Exception {
-        boolean space = args.length == 4;
+        boolean space = args.length == 4 || args.length == 5;
         Path path = Path.of(args[space ? 3 : 4]);
         long size = Files.size(path);
         if (size <= 0 || size > MAX_FILE) throw new IOException();
@@ -73,6 +74,7 @@ final class ProfilePublish {
             text(data, args[2]);
         }
         text(data, args[space ? 2 : 3]);
+        if (args.length == 5) text(data, args[4]);
         int prefix = data.position();
         data.putLong(size);
         text(data, digest);
@@ -116,9 +118,18 @@ final class ProfilePublish {
         if (data.length < 52 || data.length > 256) throw new IOException();
         var in = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
         if (in.getLong() != id || in.getInt() != data.length - 20 || in.getInt() != 0
-                || in.getInt() != data.length - 20 || in.getInt() != PROTOCOL || in.getInt() != REPLY
-                || in.getInt() != 0 || in.getLong() != 0 || in.getInt() != data.length - 52
+                || in.getInt() != data.length - 20 || in.getInt() != PROTOCOL) throw new IOException();
+        int kind = in.getInt();
+        if (in.getInt() != 0 || in.getLong() != 0 || in.getInt() != data.length - 52
                 || in.getLong(data.length - 8) != id) throw new IOException();
+        if (kind == 91) {
+            byte[] text = "SPACE_PAYMENT_REFUSED".getBytes(StandardCharsets.US_ASCII);
+            if (data.length == 60 + text.length && in.getLong(44) == text.length
+                    && Arrays.equals(data, 52, data.length - 8, text, 0, text.length)) {
+                throw new PaymentRefused(false);
+            }
+        }
+        if (kind != REPLY) throw new IOException();
         return Arrays.copyOfRange(data, 44, data.length - 8);
     }
 

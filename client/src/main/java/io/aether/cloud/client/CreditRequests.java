@@ -63,6 +63,10 @@ public final class CreditRequests {
         return request(client, id, Ack.class, api -> api.registerCreditService(id, service));
     }
 
+    public Ack beneficiary(AetherCloudClient client, UUID id, UUID service, UUID beneficiary) throws Exception {
+        return request(client, id, Ack.class, api -> api.setCreditBeneficiary(id, service, beneficiary));
+    }
+
     public Ack allowance(AetherCloudClient client, UUID id, UUID child, long amount) throws Exception {
         return request(client, id, Ack.class, api -> api.setCreditAllowance(id, child, amount));
     }

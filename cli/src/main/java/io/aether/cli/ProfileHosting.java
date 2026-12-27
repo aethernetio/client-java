@@ -30,6 +30,7 @@ final class ProfileHosting {
         }
         if (!args[2].matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")) throw new IllegalArgumentException();
         if (operation.equals("hosting-deploy")) {
+            if (args.length == 5) ProfileCli.uid(args[4]);
             int count = Integer.parseInt(args[3]);
             if (count < 1 || count > 16) throw new IllegalArgumentException();
         }
@@ -42,6 +43,7 @@ final class ProfileHosting {
         if (operation.equals("hosting-deploy")) {
             body.addProperty("version", args[2]);
             body.addProperty("instances", Integer.parseInt(args[3]));
+            if (args.length == 5) body.addProperty("check", args[4]);
         } else {
             body.addProperty("deployment", args[2]);
         }
@@ -64,7 +66,10 @@ final class ProfileHosting {
         }
         var body = JsonParser.parseString(new String(reply, 32, reply.length - 32, StandardCharsets.UTF_8))
                 .getAsJsonObject();
-        if (body.has("error")) throw new IOException();
+        if (body.has("error")) {
+            if ("payment_refused".equals(body.get("error").getAsString())) throw new PaymentRefused(false);
+            throw new IOException();
+        }
         return body;
     }
 
@@ -74,10 +79,13 @@ final class ProfileHosting {
         final AetherCloudClient client;
         final ProfilePeer service;
         private volatile Pending pending;
+        private final boolean nativeLink = Boolean.getBoolean("aether.profile.hostingNative");
 
         Connection(AetherCloudClient client, String uid) {
             this.client = client;
             service = new ProfilePeer(client, UUID.fromString(uid), data -> {
+                if (nativeLink) data = HostingFragments.reply(data);
+                if (data == null) return;
                 var request = pending;
                 if (request != null && data.length > 32 && Arrays.equals(data, 0, 32,
                         request.nonce().getBytes(StandardCharsets.US_ASCII), 0, 32)) {
@@ -87,11 +95,14 @@ final class ProfileHosting {
         }
 
         JsonObject exchange(JsonObject body) throws Exception {
-            var nonce = HexFormat.of().formatHex(ProfileAccounts.RANDOM.generateSeed(16));
+            var nonce = body.has("check") ? body.get("check").getAsString().replace("-", "")
+                    : HexFormat.of().formatHex(ProfileAccounts.RANDOM.generateSeed(16));
             var result = new CompletableFuture<byte[]>();
             pending = new Pending(nonce, result);
-            service.send((nonce + body).getBytes(StandardCharsets.UTF_8));
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+            var data = (nonce + body).getBytes(StandardCharsets.UTF_8);
+            if (nativeLink) HostingFragments.send(data, service::send);
+            else service.send(data);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(body.has("check") ? 65 : 30);
             while (!result.isDone() && System.nanoTime() < deadline) {
                 client.flush();
                 Thread.sleep(20);
