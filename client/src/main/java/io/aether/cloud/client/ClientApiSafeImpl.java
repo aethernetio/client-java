@@ -145,6 +145,19 @@ class ClientApiSafeImpl implements ClientApiSafe, ServerApiByUidClient {
         for (AccessCheckResult result : results) {
             if (result != null) {
                 client.accessCheckCache.put(new AccessCheckPair(result.getSourceUid(), result.getTargetUid()), result.isHasAccess());
+                UUID local = client.getUid();
+                UUID source = result.getSourceUid();
+                UUID target = result.getTargetUid();
+                if (local == null || !local.equals(source) && !local.equals(target)) continue;
+                var node = client.messageNodeMap.get(local.equals(source) ? target : source);
+                if (node == null) continue;
+                if (!result.isHasAccess()) {
+                    node.updateWebRtcPermission(false);
+                } else if (java.util.Arrays.stream(results).anyMatch(reverse -> reverse != null
+                        && reverse.isHasAccess() && target.equals(reverse.getSourceUid())
+                        && source.equals(reverse.getTargetUid()))) {
+                    node.updateWebRtcPermission(true);
+                }
             }
         }
     }

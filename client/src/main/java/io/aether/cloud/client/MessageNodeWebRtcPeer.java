@@ -197,6 +197,8 @@ public class MessageNodeWebRtcPeer implements Destroyable {
     volatile Channel dataChannel;
     volatile ScheduledFuture<?> retryTimer;
     volatile ScheduledFuture<?> openTimer;
+    private volatile long expiresAt;
+    private ScheduledFuture<?> lease;
     volatile long generation;
     volatile boolean destroyed;
     volatile boolean started;
@@ -230,12 +232,23 @@ public class MessageNodeWebRtcPeer implements Destroyable {
 
     public boolean isOpen() {
         Channel channel = dataChannel;
-        return channel != null && channel.isOpen();
+        return channel != null && channel.isOpen() && (expiresAt == 0 || System.nanoTime() < expiresAt);
+    }
+
+    synchronized void renewLease() {
+        if (destroyed) return;
+        if (lease != null) lease.cancel(false);
+        expiresAt = System.nanoTime() + 3_000_000_000L;
+        lease = RU.schedule(3000, () -> {
+            synchronized (this) {
+                if (System.nanoTime() >= expiresAt) destroy(true);
+            }
+        });
     }
 
     public boolean send(byte[] data) {
         Channel channel = dataChannel;
-        if (channel == null || !channel.isOpen()) return false;
+        if (channel == null || !isOpen()) return false;
         try {
             channel.send(data);
             return true;
@@ -248,7 +261,8 @@ public class MessageNodeWebRtcPeer implements Destroyable {
     }
 
     @Override
-    public AFuture destroy(boolean force) {
+    public synchronized AFuture destroy(boolean force) {
+        if (lease != null) lease.cancel(false);
         destroyed = true;
         generation++;
         clearRetry();
@@ -376,7 +390,7 @@ public class MessageNodeWebRtcPeer implements Destroyable {
 
             @Override
             public void onMessage(byte[] data) {
-                if (!isCurrent(gen)) return;
+                if (!isCurrent(gen) || !isOpen()) return;
                 try {
                     onData.accept(data);
                 } catch (Exception e) {

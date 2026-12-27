@@ -372,7 +372,19 @@ public class MessageNode implements ToString {
      * Lazily boots the WebRTC transport for this peer. Transparent: if WebRTC is
      * unavailable (no native library) or the peer is ourselves, this is a no-op.
      */
-    private void startWebRtc() {
+    synchronized void updateWebRtcPermission(boolean allowed) {
+        if (webRtcPeer == null) return;
+        if (allowed) {
+            webRtcPeer.renewLease();
+        } else {
+            webRtcPeer.destroy(true);
+            webRtcPeer = null;
+            webRtcStarted = false;
+        }
+    }
+
+    private synchronized void startWebRtc() {
+        if (webRtcPeer != null && webRtcPeer.destroyed) updateWebRtcPermission(false);
         if (webRtcStarted) return;
         if (client.destroyer.isDestroyed()) return;
         if (!MessageNodeWebRtcPeer.isSupported()) return;
