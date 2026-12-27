@@ -94,11 +94,6 @@ export class SmartHubController {
                     "SmartHubClient"
                 );
 
-            this.client.tryAcquireWebRtcMessageNode =
-                () => false;
-
-
-
             phase = 'connect to Aether network';
 
             await this.client
