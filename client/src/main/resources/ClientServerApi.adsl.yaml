@@ -1,1 +1,962 @@
-/home/angel/projects/aether/client-server-work-api/src/main/resources/ClientServerApi.adsl.yaml
+# File: ClientServerApi.adsl.yaml
+# Describes the main API for an authorized client.
+include:
+  - common
+
+types:
+  CreditCheckState:
+    enum:
+      - OPEN
+      - REDEEMED
+      - CANCELLED
+      - EXPIRED
+  CreditTerms:
+    fields:
+      beneficiary: UUID
+      offerId: UUID
+      aggregator: UUID
+      basisPoints: int
+  CreditProposal:
+    fields:
+      id: UUID
+      aggregator: UUID
+      basisPoints: int
+  CreditCheckResult:
+    fields:
+      id: UUID
+      payer: UUID
+      service: UUID
+      amount: long
+      expiresMs: long
+      terms: CreditTerms
+      commission: long
+      state: CreditCheckState
+  Telemetry:
+    abstract: true
+  TelemetryCPP:
+    id: 1
+    parent: Telemetry
+    fields:
+      utm_id: int
+      blob: byte[]
+      lib_version: String
+      os: String
+      compiler: String
+
+
+  LoginStream:
+    stream:
+      api: AuthorizedApi
+      remoteApi: ClientApiSafe
+      crypto: true
+      keys:
+        uid: uuid
+
+  LoginClientStream:
+    stream:
+      api: ClientApiSafe
+      crypto: true
+
+  ClientInteractionClientStream:
+    stream:
+      api: ServerApiByUidClient
+  Message:
+    fields:
+      uid: uuid
+      data: byte[]
+  ClientApiStream:
+    stream:
+      api: ServerApiByUid
+
+  ClientActivityType:
+    enum:
+      - CONNECT
+      - DISCONNECT
+      - MESSAGE_SEND
+      - MESSAGE_RECEIVE
+      - COMMAND_EXEC
+      - API_CALL
+  ClientActivity:
+    fields:
+      timestamp: long
+      type: ClientActivityType
+      clientUid: UUID
+      details: string
+      serverId: short?
+
+  KeyValuePair:
+    fields:
+      key: string
+      value: string
+
+  ClientLogEntry:
+    fields:
+      timestamp: long
+      level: string
+      message: string
+      context: KeyValuePair[]
+  ClientConnectionInfo:
+    fields:
+      connectedAt: long
+      disconnectedAt: long?
+      serverId: short
+      context: KeyValuePair[]
+      protocol: string
+  MessageInfo:
+    fields:
+      timestamp: long
+      fromUid: UUID
+      toUid: UUID
+      size: int
+      messageId: UUID
+
+
+  Uap:
+    fields:
+      deltaMs: long
+      lastReadTimestamp: long
+
+
+
+  ClientTiming:
+    fields:
+      lastActivityDeltaMs: 'long'
+      nextPingDeltaMs: 'long'
+
+  ProbeSample:
+    fields:
+      sequence: int
+      receivedAtMs: long
+  ProbeReport:
+    fields:
+      testId: int
+      firstSequence: int
+      count: int
+      samples: ProbeSample[]
+
+  FinishResult:
+    fields:
+      alias: uuid
+      uid: uuid
+      cloud: Cloud
+
+  RegistrationDirectResult:
+    fields:
+      alias: uuid
+      uid: uuid
+      cloud: Cloud
+
+  RecoveryResult:
+    fields:
+      alias: uuid
+      cloud: Cloud
+      servers: ServerDescriptor[]
+
+
+api:
+  ClientApiUnsafe:
+    methods:
+      sendSafeApiDataMulti:
+        id: 3
+        params:
+          backId: 'short'
+          data: LoginClientStream
+      sendSafeApiData:
+        id: 4
+        params:
+          data: LoginClientStream
+
+      sendCurrentTimeUtc:
+        id: 46
+        params:
+          time: long
+      sendMyIpInfo:
+        id: 47
+        params:
+          info: IpInfo
+      enterRegistration:
+        id: 5
+        params:
+          stream:
+            name: ClientApiRegSafeStream
+            stream:
+              api: ClientApiRegSafe
+              crypto: true
+      sendAsymmetricPublicKey:
+        id: 70
+        params:
+          key: SignedKey
+      sendRegistrationDirect:
+        id: 66
+        params:
+          result: RegistrationDirectResult
+      sendWorkProofData:
+        id: 67
+        params:
+          parent: uuid
+          dto: WorkProofDTO
+      sendResolvedServers:
+        id: 68
+        params:
+          servers: ServerDescriptor[]
+      sendRecoveredClientState:
+        id: 69
+        params:
+          result: RecoveryResult
+  ClientApiSafe:
+    methods:
+      changeParent:
+        id: 3
+        params:
+          uid: UUID
+      changeAlias:
+        id: 4
+        params:
+          alias: UUID
+      newChildren:
+        id: 5
+        params:
+          uids: UUID[]
+      sendMessages:
+        id: 6
+        params:
+          msg: Message[]
+      sendServerDescriptor:
+        id: 7
+        params:
+          serverDescriptor: ServerDescriptor
+      sendServerDescriptors:
+        id: 8
+        params:
+          serverDescriptors: ServerDescriptor[]
+      sendCloud:
+        id: 9
+        params:
+          uidAndCloud: UUIDAndCloud
+      sendClouds:
+        id: 10
+        params:
+          clouds: UUIDAndCloud[]
+      requestTelemetry:
+        id: 11
+      sendAccessGroups:
+        id: 12
+        params:
+          groups: AccessGroup[]
+      sendAccessGroupForClient:
+        id: 13
+        params:
+          uid: UUID
+          groups: UUID[]
+      addItemsToAccessGroup:
+        id: 14
+        params:
+          id: UUID
+          groups: UUID[]
+      removeItemsFromAccessGroup:
+        id: 15
+        params:
+          id: UUID
+          groups: UUID[]
+      addAccessGroupsToClient:
+        id: 16
+        params:
+          uid: UUID
+          groups: UUID[]
+      removeAccessGroupsFromClient:
+        id: 17
+        params:
+          uid: UUID
+          groups: UUID[]
+      sendAllAccessedClients:
+        id: 18
+        params:
+          uid: UUID
+          accessedClients: UUID[]
+      sendAccessCheckResults:
+        id: 19
+        params:
+          results: AccessCheckResult[]
+
+      sendMessage:
+        id: 20
+        params:
+          msg: Message
+
+      sendCloudConfigs:
+        id: 21
+        params:
+          configs: CloudConfig[]
+
+      clientInteraction:
+        id: 22
+        params:
+          uid: UUID
+          stream: ClientInteractionClientStream
+      probeReport:
+        id: 23
+        params:
+          report: ProbeReport
+
+      sendSignedUid:
+        id: 71
+        params:
+          keys: KeySignPublic[]
+          signs: Sign[]
+
+      onSessionId:
+        id: 72
+        params:
+          sessionId: intpack
+      onResponseFor:
+        id: 73
+        params:
+          sessionId: intpack
+
+      sendCreditBalance:
+        id: 74
+        params:
+          requestId: UUID
+          available: long
+          reserved: long
+      sendCreditTerms:
+        id: 75
+        params:
+          requestId: UUID
+          service: UUID
+          terms: CreditTerms
+      sendCreditCheck:
+        id: 76
+        params:
+          result: CreditCheckResult
+      sendCreditAck:
+        id: 77
+        params:
+          requestId: UUID
+      sendCreditError:
+        id: 78
+        params:
+          requestId: UUID
+          code: string
+      sendCreditOffers:
+        id: 79
+        params:
+          requestId: UUID
+          service: UUID
+          offers: CreditProposal[]
+      sendAetherUsage:
+        id: 80
+        params:
+          requestId: UUID
+          uidMilliseconds: long
+          sentBytes: long
+          receivedBytes: long
+
+      sendPingAck:
+        id: 24
+      sendAddToAccessGroupResult:
+        id: 27
+        params:
+          groupId: UUID
+          uid: UUID
+          ok: bool
+      sendRemoveFromAccessGroupResult:
+        id: 28
+        params:
+          groupId: UUID
+          uid: UUID
+          ok: bool
+      sendAccessGroupsOfClient:
+        id: 30
+        params:
+          uid: UUID
+          groupIds: UUID[]
+      sendAccessGroup:
+        id: 31
+        params:
+          group: AccessGroup
+      sendClientActivity:
+        id: 34
+        params:
+          uid: UUID
+          activities: ClientActivity[]
+      sendClientLogs:
+        id: 35
+        params:
+          uid: UUID
+          logs: ClientLogEntry[]
+      sendClientConnections:
+        id: 36
+        params:
+          uid: UUID
+          connections: ClientConnectionInfo[]
+      sendClientMessages:
+        id: 37
+        params:
+          uid: UUID
+          messages: MessageInfo[]
+      sendUap:
+        id: 38
+        params:
+          uid: UUID
+          uap: Uap
+      sendServers:
+        id: 40
+        params:
+          servers: ServerDescriptorWithGeo[]
+      sendClientTiming:
+        id: 41
+        params:
+          uid: UUID
+          timing: ClientTiming
+      sendSelfDestructAck:
+        id: 42
+      sendOpenReceiveWindowAck:
+        id: 43
+      sendAlias:
+        id: 44
+        params:
+          alias: UUID
+      sendSetAliasAck:
+        id: 45
+      sendAccessedClients:
+        id: 32
+        params:
+          uid: UUID
+          clients: UUID[]
+      sendAccessCheckResult2:
+        id: 33
+        params:
+          uid1: UUID
+          uid2: UUID
+          ok: bool
+      sendAccessCheckAck:
+        id: 29
+        params:
+          uid: UUID
+      sendNewAccessGroupId:
+        id: 26
+        params:
+          owner: UUID
+          groupId: UUID
+  AuthorizedApi:
+    methods:
+
+      backId:
+        id: 3
+        params:
+          id: 'short'
+
+      ping:
+        id: 4
+        params:
+          nextConnectMsDuration: long
+          rxWindowMs: long
+
+      client:
+        id: 5
+        params:
+          uid: UUID
+          stream: ClientApiStream
+      sendMessage:
+        id: 6
+        params:
+          msg: Message
+      sendMessages:
+        id: 7
+        params:
+          msg: Message[]
+
+      sendMulticast:
+        id: 37
+        params:
+          uids: UUID[]
+          data: byte[]
+
+      sendMessageWithResult:
+        id: 39
+        params:
+          msg: Message
+      createAccessGroup:
+        id: 8
+        params:
+          owner: UUID
+          uids: UUID[]
+      addToAccessGroup:
+        id: 9
+        params:
+          groupId: UUID
+          uid: UUID
+      removeFromAccessGroup:
+        id: 10
+        params:
+          groupId: UUID
+          uid: UUID
+      checkAccessForSendMessage:
+        id: 11
+        params:
+          uid: UUID
+      resolverServers:
+        id: 12
+        params:
+          sid: short[]
+      resolveClouds:
+        id: 13
+        params:
+          uids: UUID[]
+
+
+      reportAppliedConfig:
+        id: 38
+        params:
+          configs: AppliedConfig[]
+      getAccessGroups:
+        id: 14
+        params:
+          uid: UUID
+      getAccessGroup:
+        id: 15
+        params:
+          groupId: UUID
+      getAllAccessedClients:
+        id: 16
+        params:
+          uid: UUID
+      checkAccessForSendMessage2:
+        id: 17
+        params:
+          uid1: UUID
+          uid2: UUID
+      sendTelemetry:
+        id: 18
+        params:
+          telemetry: Telemetry
+      requestAccessGroupsForClients:
+        id: 19
+        params:
+          uids: UUID[]
+      requestAccessGroupsItems:
+        id: 20
+        params:
+          ids: UUID[]
+      sendAccessGroupForClient:
+        id: 22
+        params:
+          uid: UUID
+          groups: UUID[]
+      addItemsToAccessGroup:
+        id: 23
+        params:
+          id: UUID
+          groups: UUID[]
+      removeItemsFromAccessGroup:
+        id: 24
+        params:
+          id: UUID
+          groups: UUID[]
+      addAccessGroupsToClient:
+        id: 25
+        params:
+          uid: UUID
+          groups: UUID[]
+      removeAccessGroupsFromClient:
+        id: 26
+        params:
+          uid: UUID
+          groups: UUID[]
+      requestAllAccessedClients:
+        id: 27
+        params:
+          uids: UUID[]
+      requestAccessCheck:
+        id: 28
+        params:
+          requests: AccessCheckPair[]
+
+      getClientActivity:
+        id: 29
+        params:
+          uid: UUID
+          fromTime: long
+          toTime: long
+          limit: int
+      searchClientLogs:
+        id: 30
+        params:
+          uid: UUID
+          query: string
+          limit: int
+      getClientConnections:
+        id: 31
+        params:
+          uid: UUID
+          limit: int
+      getClientMessages:
+        id: 32
+        params:
+          uid: UUID
+          fromTime: long
+          toTime: long
+          limit: int
+      setNextReadDelay:
+        id: 33
+        params:
+          delayMillis: long
+      getUap:
+        id: 34
+        params:
+          uid: UUID
+      selfDestruct:
+        id: 42
+      getServers:
+        id: 43
+      getClientTiming:
+        id: 35
+        params:
+          uid: 'UUID'
+      openReceiveWindow:
+        id: 36
+        params:
+          durationMs: long
+      switchVersion:
+        id: 44
+        params:
+          version: int
+      setReceiveWindow:
+        id: 45
+        params:
+          startsInMs: long
+          durationMs: long
+      probePacket:
+        id: 46
+        params:
+          testId: int
+          sequence: int
+          payload: byte[]
+      requestProbeReport:
+        id: 47
+        params:
+          testId: int
+          firstSequence: int
+          count: int
+      getAlias:
+        id: 48
+      setAlias:
+        id: 49
+        params:
+          alias: UUID
+
+
+      requestSignedUid:
+        id: 50
+        params:
+          keys: KeySignPublic[]
+
+      setSessionId:
+        id: 51
+        params:
+          sessionId: intpack
+
+      getCreditBalance:
+        id: 52
+        params:
+          requestId: UUID
+      getCreditTerms:
+        id: 53
+        params:
+          requestId: UUID
+          service: UUID
+      issueCreditCheck:
+        id: 54
+        params:
+          id: UUID
+          service: UUID
+          amount: long
+          expiresMs: long
+          terms: CreditTerms
+      redeemCreditCheck:
+        id: 55
+        params:
+          id: UUID
+      cancelCreditCheck:
+        id: 56
+        params:
+          id: UUID
+      getCreditCheck:
+        id: 57
+        params:
+          id: UUID
+      setCreditAllowance:
+        id: 58
+        params:
+          requestId: UUID
+          child: UUID
+          allowance: long
+      registerCreditService:
+        id: 59
+        params:
+          requestId: UUID
+          service: UUID
+      setCreditBeneficiary:
+        id: 60
+        params:
+          requestId: UUID
+          service: UUID
+          beneficiary: UUID
+      proposeCreditOffer:
+        id: 61
+        params:
+          id: UUID
+          service: UUID
+          basisPoints: int
+      getCreditOffers:
+        id: 62
+        params:
+          requestId: UUID
+          service: UUID
+      decideCreditOffer:
+        id: 63
+        params:
+          id: UUID
+          accept: bool
+      exitCreditOffer:
+        id: 64
+        params:
+          id: UUID
+      disputeCreditCheck:
+        id: 65
+        params:
+          id: UUID
+          reportedCommission: long
+      getAetherUsage:
+        id: 66
+        params:
+          requestId: UUID
+          startMs: long
+          endMs: long
+
+
+
+  LoginApi:
+    methods:
+      getTimeUTC:
+        id: 3
+      loginByUID:
+        id: 4
+        params:
+          uid: UUID
+          data: LoginStream
+      loginByAlias:
+        id: 5
+        params:
+          alias: UUID
+          data: LoginStream
+
+      getMyIp:
+        id: 6
+
+
+      loginByUIDMulti:
+        id: 7
+        params:
+          uid: UUID
+          backId: 'short'
+          data: LoginStream
+      loginByAliasMulti:
+        id: 8
+        params:
+          alias: UUID
+          backId: 'short'
+          data: LoginStream
+  ServerApiByUidClient:
+    methods:
+      sendBalance:
+        id: 48
+        params:
+          balance: long
+      sendSetParentAck:
+        id: 49
+      sendBlockAck:
+        id: 50
+      sendCloudPosition:
+        id: 51
+        params:
+          config: CloudConfig
+      sendParent:
+        id: 52
+        params:
+          uid: UUID
+      sendBeneficiary:
+        id: 53
+        params:
+          uid: UUID
+      sendSetBeneficiaryAck:
+        id: 54
+      sendBlockTime:
+        id: 55
+        params:
+          time: Date
+      sendUnblockAck:
+        id: 56
+      sendCreateTime:
+        id: 57
+        params:
+          time: Date
+      sendOnlineTime:
+        id: 58
+        params:
+          time: Date
+      sendAddAccessGroupResult:
+        id: 59
+        params:
+          groupId: UUID
+          ok: bool
+      sendRemoveAccessGroupResult:
+        id: 60
+        params:
+          groupId: UUID
+          ok: bool
+      sendSetMsgQueueLimitAck:
+        id: 61
+      sendSetMsgTimeLimitAck:
+        id: 62
+      sendAddServersToCloudAck:
+        id: 63
+      sendRemoveServersFromCloudAck:
+        id: 64
+  ServerApiByUid:
+    methods:
+      getBalance:
+        id: 3
+      setParent:
+        id: 4
+        params:
+          uid: UUID
+      block:
+        id: 5
+      getPosition:
+        id: 6
+      getParent:
+        id: 7
+      getBeneficiary:
+        id: 8
+      setBeneficiary:
+        id: 9
+        params:
+          uid: UUID
+      getBlockTime:
+        id: 10
+      unblock:
+        id: 11
+      createTime:
+        id: 12
+      onlineTime:
+        id: 13
+      addAccessGroup:
+        id: 14
+        params:
+          groupId: UUID
+      removeAccessGroup:
+        id: 15
+        params:
+          groupId: UUID
+      setMsgQueueLimit:
+        id: 16
+        params:
+          limit: int
+      setMsgTimeLimit:
+        id: 17
+        params:
+          seconds: int
+
+      addServersToCloud:
+        id: 18
+        params:
+          sids: short[]
+      removeServersFromCloud:
+        id: 19
+        params:
+          sids: short[]
+
+
+  # === Registration API (перенесено из ClientServerRegApi) ===
+
+  GlobalRegClientApi:
+
+  GlobalRegServerApi:
+    methods:
+      setMasterKey:
+        id: 3
+        params:
+          key: Key
+      finish:
+        id: 4
+        params:
+          requestId: int
+
+  ServerRegistrationApi:
+    methods:
+      registration:
+        id: 3
+        params:
+          salt: string
+          suffix: string
+          passwords: int[]
+          parent: uuid
+          globalApi:
+            name: GlobalApiStream
+            stream:
+              api: GlobalRegServerApi
+              remoteApi: GlobalRegClientApi
+              crypto: true
+
+      registrationDirect:
+        id: 7
+        params:
+          salt: string
+          suffix: string
+          passwords: int[]
+          parent: uuid
+          masterKey: Key
+
+      requestWorkProofData:
+        id: 4
+        params:
+          parent: uuid
+          powMethods: PowMethod
+      resolveServers:
+        id: 5
+        params:
+          serverIds: Cloud
+      setReturnKey:
+        id: 6
+        params:
+          key: Key
+
+      recovery:
+        id: 8
+        params:
+
+          uid: uuid
+          oldMasterKey: Key
+          newMasterKey: Key
+
+  RegistrationRootApi:
+    methods:
+      getAsymmetricPublicKey:
+        id: 3
+        params:
+          cryptoLib: CryptoLib
+      enter:
+        id: 4
+        params:
+          cryptoLib: CryptoLib
+          stream:
+            name: ServerRegistrationApiStream
+            stream:
+              api: ServerRegistrationApi
+              crypto: true
+      getMyIp:
+        id: 6
+
+  ClientApiRegSafe:
