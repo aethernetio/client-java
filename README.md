@@ -43,7 +43,7 @@ For reproducible production builds, replace `+` with a tested version.
 - `AetherCloudClient`: client lifecycle, network operations, and messaging;
 - `ClientStateInMemory`: identity and server state, optionally persisted to a file;
 - `AFuture` and `ARFuture<T>`: asynchronous completion and results;
-- `sendMessage` and `onMessage`: peer-to-peer message delivery;
+- `sendMessage` and `onMessage`: message delivery through Æther work servers;
 - access-group APIs: create groups and check permissions.
 
 ## Minimal lifecycle

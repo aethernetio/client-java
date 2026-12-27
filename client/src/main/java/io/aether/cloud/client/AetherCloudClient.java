@@ -67,6 +67,9 @@ public final class AetherCloudClient implements Destroyable {
     public final BMap<UUID, AccessGroup> accessGroups = RCol.bMap("AccessGroupsCache");
     public final BMap<UUID, Set<UUID>> allAccessedClients = RCol.bMap("AllAccessedClientsCache");
     public final BMap<AccessCheckPair, Boolean> accessCheckCache = RCol.bMap("AccessCheckCache");
+    public final EventConsumer<AccessCheckResult[]> onAccessChecks = new EventConsumer<>();
+    public final EventConsumer<AccessCheckResult> onAccessCheck = new EventConsumer<>();
+    public final EventConsumer<UUID> onAccessAck = new EventConsumer<>();
     final long lastSecond;
     final Map<UUID, MessageNode> messageNodeMap = new ConcurrentHashMap<>();
     final EventConsumer<UUID> onNewChild = new EventConsumer<>();
@@ -166,105 +169,6 @@ public final class AetherCloudClient implements Destroyable {
             = RCol.bMap("AddToAccessGroupResultsCache");
     public final BMap<io.aether.utils.tuples.Tuple2<java.util.UUID, java.util.UUID>, Boolean> removeFromAccessGroupResults
             = RCol.bMap("RemoveFromAccessGroupResultsCache");
-
-
-
-
-
-
-
-
-    private final AtomicReference<ConnectionPeer> connectionPeer = new AtomicReference<>();
-
-    /** uids for which a LAN probe was requested before the peer stack started. */
-    private final java.util.Set<UUID> pendingProbes = java.util.concurrent.ConcurrentHashMap.newKeySet();
-
-
-    public ConnectionPeer getConnectionPeer() {
-        return connectionPeer.get();
-    }
-
-
-    /**
-     * Pin the long-term signing public key for a peer UID.
-     */
-
-
-    /**
-     * Invoked by {@link PeerIdentityManager} once the server-signed uid
-     * credential has been issued and persisted. From this point on the
-     * peer-to-peer stack may be started.
-     */
-
-    void onPeerIdentityReady(PeerIdentityCredentials[] creds) {
-        if (creds == null || creds.length == 0 || destroyer.isDestroyed()) {
-            return;
-        }
-        ensureConnectionPeer(creds);
-    }
-
-
-    /**
-     * Lazily create the {@link ConnectionPeer} that runs the peer-to-peer
-     * broadcast / handshake stack. Idempotent.
-     */
-
-
-    private void ensureConnectionPeer(PeerIdentityCredentials[] creds) {
-        if (destroyer.isDestroyed()) {
-            return;
-        }
-        if (connectionPeer.get() != null) {
-            return;
-        }
-        ConnectionPeer fresh = new ConnectionPeer(this, creds);
-
-        if (connectionPeer.compareAndSet(null, fresh)) {
-            try {
-                fresh.start();
-
-                destroyer.add(fresh::close);
-                for (UUID pending : pendingProbes) {
-                    try {
-                        fresh.ensureProbing(pending);
-                    } catch (RuntimeException e) {
-                        Log.warn("pending LAN probe failed", e);
-                    }
-                }
-                pendingProbes.clear();
-
-            } catch (RuntimeException error) {
-                connectionPeer.compareAndSet(fresh, null);
-                try {
-                    fresh.close();
-                } catch (RuntimeException ignored) {
-                }
-                Log.warn("ConnectionPeer start failed; peer-to-peer unavailable", error);
-            }
-            return;
-        }
-        try {
-            fresh.close();
-        } catch (RuntimeException ignored) {
-        }
-    }
-
-
-
-
-    public void probeLanFor(UUID targetUid) {
-        ConnectionPeer peer = connectionPeer.get();
-        Log.info("probeLanFor: called",
-                "targetUid", targetUid,
-                "connectionPeer", peer == null ? "null" : "present",
-                "myUid", clientState.getUid());
-        if (peer != null) {
-            peer.ensureProbing(targetUid);
-        } else {
-            pendingProbes.add(targetUid);
-            Log.info("probeLanFor: queued until ConnectionPeer starts", "targetUid", targetUid);
-        }
-    }
 
 
 
@@ -390,15 +294,7 @@ public final class AetherCloudClient implements Destroyable {
             forceUpdateStateFromCache().to(state::saveState);
         });
 
-        startFuture.to(() -> {
-            var idFuture = peerIdentityManager.getOrIssue();
-            idFuture.onError(e -> Log.warn(
-                    "Peer identity issuance failed; will retry on demand",
-                    "error", String.valueOf(e)));
-        });
-
     }
-
 
     private void closeConnections() {
         connections.values().forEach(c -> c.destroy(true));

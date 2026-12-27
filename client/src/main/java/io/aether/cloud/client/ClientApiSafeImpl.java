@@ -141,6 +141,7 @@ class ClientApiSafeImpl implements ClientApiSafe, ServerApiByUidClient {
 
     @Override
     public void sendAccessCheckResults(AccessCheckResult[] results) {
+        client.onAccessChecks.fire(results);
         Log.debug("Received $count AccessCheckResults", "count", results.length);
         for (AccessCheckResult result : results) {
             if (result != null) {
@@ -298,11 +299,13 @@ class ClientApiSafeImpl implements ClientApiSafe, ServerApiByUidClient {
     @Override
     public void sendAccessCheckResult2(UUID uid1, UUID uid2, boolean ok) {
         client.accessCheckCache.put(new AccessCheckPair(uid1, uid2), ok);
+        client.onAccessCheck.fire(new AccessCheckResult(uid1, uid2, ok));
     }
 
     @Override
     public void sendAccessCheckAck(UUID uid) {
         client.accessCheckAcks.put(uid, Boolean.TRUE);
+        client.onAccessAck.fire(uid);
     }
 
     @Override
