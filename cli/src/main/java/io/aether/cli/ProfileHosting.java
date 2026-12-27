@@ -100,10 +100,16 @@ final class ProfileHosting {
             var result = new CompletableFuture<byte[]>();
             pending = new Pending(nonce, result);
             var data = (nonce + body).getBytes(StandardCharsets.UTF_8);
-            if (nativeLink) HostingFragments.send(data, service::send);
-            else service.send(data);
+            String op = body.get("op").getAsString();
+            boolean retry = nativeLink && (op.startsWith("upload-") || op.equals("status"));
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(body.has("check") ? 65 : 30);
+            long nextSend = 0;
             while (!result.isDone() && System.nanoTime() < deadline) {
+                if (nextSend == 0 || retry && System.nanoTime() >= nextSend) {
+                    if (nativeLink) HostingFragments.send(data, service::send);
+                    else service.send(data);
+                    nextSend = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                }
                 client.flush();
                 Thread.sleep(20);
             }
