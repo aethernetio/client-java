@@ -51,12 +51,14 @@ tasks.register('dist') {
 
 
 dependencies {
-    implementation project(':client')
+    implementation(project(':client')) {
+        exclude group: 'io.aether.crypto', module: 'hydrogen-fast'
+        exclude group: 'io.aether.crypto', module: 'p256-aes-gcm'
+    }
     implementation("org.slf4j:slf4j-nop:2.0.16")
     implementation 'com.google.code.gson:gson:2.10.1'
-    implementation 'io.aether.crypto:hydrogen-fast:+'
-    implementation 'io.aether.crypto:sodium:+'
-    implementation 'io.aether:net-virtual:+'
+    implementation 'io.aether.crypto:sodium:0.0.101'
+    implementation 'io.aether:net-virtual:0.0.102'
 }
 
 java {
@@ -109,7 +111,7 @@ distributions {
 tasks.register('createSetupScripts') {
     dependsOn installDist
     doLast {
-        def installDir = file("$buildDir/install/cli")
+        def installDir = tasks.named('installDist').get().destinationDir
 
         // Linux/macOS скрипт для добавления в PATH
         def setupSh = file("$installDir/setup.sh")

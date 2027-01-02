@@ -201,7 +201,9 @@ final class ProfileCli {
             System.err.println(refusal.refunded ? "Service refused. Check cancelled." : "Service refused.");
             return 2;
         } catch (Exception | LinkageError e) {
-            System.err.println("Profile operation failed. Check selection, authorization, state and connectivity.");
+            Throwable cause = e.getCause();
+            System.err.println("Profile operation failed (" + e.getClass().getSimpleName()
+                    + (cause == null ? "" : "/" + cause.getClass().getSimpleName()) + ").");
             return 1;
         } finally {
             if (password != null) Arrays.fill(password, '\0');
