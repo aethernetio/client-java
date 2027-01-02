@@ -508,4 +508,29 @@ class ClientApiSafeImpl implements ClientApiSafe, ServerApiByUidClient {
     public void sendAetherUsage(UUID id, long uidMilliseconds, long sentBytes, long receivedBytes) {
         client.credits.reply(id, new CreditRequests.Usage(uidMilliseconds, sentBytes, receivedBytes));
     }
+    @Override
+    public void sendLinkedCreditCheck(CreditCheckResult result, OperationLink link) {
+        client.credits.reply(result.getId(), new CreditRequests.Linked(result, link));
+    }
+
+    @Override
+    public void sendOperationAccepted(UUID messageId, UUID eventId, long observedAtMs, int nodeId) {
+        client.credits.reply(messageId, new CreditRequests.Accepted(messageId, eventId, observedAtMs, nodeId));
+    }
+
+    @Override
+    public void sendOperationRecorded(UUID eventId, long recordedAtMs) {
+        client.credits.reply(eventId, new CreditRequests.Recorded(eventId, recordedAtMs));
+    }
+
+    @Override
+    public void sendOperationHistory(UUID requestId, OperationHistory history) {
+        client.credits.reply(requestId, history);
+    }
+
+    @Override
+    public void sendInbox(UUID requestId, UUID receiver, String error, UUID parent, int depth, InboxRule[] rules) {
+        if (error.isEmpty()) client.credits.reply(requestId, new CreditRequests.Inbox(receiver, parent, depth, rules));
+        else client.credits.reject(requestId, error);
+    }
 }

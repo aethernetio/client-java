@@ -17,6 +17,19 @@ public final class CreditRequests {
     public record Usage(long uidMilliseconds, long sentBytes, long receivedBytes) {}
     public record Ack(UUID id) {}
 
+    public record Linked(CreditCheckResult check, OperationLink link) {}
+    public record Accepted(UUID messageId, UUID eventId, long observedAtMs, int nodeId) {}
+    public record Recorded(UUID eventId, long recordedAtMs) {}
+    public record Inbox(UUID receiver, UUID parent, int depth, InboxRule[] rules) {}
+
+    public Inbox inbox(AetherCloudClient client, UUID receiver, String action, String scope, UUID source, int depth)
+            throws Exception {
+        var id = UUID.randomUUID();
+        var response = request(client, id, Inbox.class, api -> api.inbox(id, receiver, action, scope, source, depth));
+        if (!receiver.equals(response.receiver())) throw new IOException("Unexpected Inbox receiver");
+        return response;
+    }
+
     private final ConcurrentHashMap<UUID, CompletableFuture<Object>> pending = new ConcurrentHashMap<>();
 
     void reply(UUID id, Object response) {

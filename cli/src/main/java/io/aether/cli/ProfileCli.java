@@ -85,6 +85,9 @@ final class ProfileCli {
             case "hosting-status", "hosting-stop", "hosting-restart" -> 3;
             case "hosting-deploy" -> parameters.length == 5 ? 5 : 4;
             case "credit-settle" -> 5;
+            case "inbox-list" -> 1;
+            case "inbox-delegate" -> 2;
+            case "inbox-allow", "inbox-revoke", "inbox-clear" -> 3;
             case "credit-beneficiary" -> 3;
             case "publish" -> switch (parameters.length) {
                 case 4, 5, 6 -> parameters.length;
@@ -152,6 +155,8 @@ final class ProfileCli {
                 case "credit-balance", "credit-terms", "credit-check", "credit-redeem", "credit-cancel",
                      "credit-register", "credit-allowance", "credit-issue" ->
                         CreditCli.execute(client, operation, parameters);
+                case "inbox-list", "inbox-allow", "inbox-revoke", "inbox-clear", "inbox-delegate" ->
+                        InboxCli.execute(client, operation, parameters);
                 case "login" -> expected.toString();
                 case "parent" -> state.getParentUid().toString();
                 case "groups" -> JSON.toJson(groups);
