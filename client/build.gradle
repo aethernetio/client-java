@@ -7,7 +7,8 @@ plugins {
 
 dependencies {
     runtimeOnly "io.aether:net-virtual:0.0.101"
-    api "io.aether:client-server-work-api:0.0.101"
+    api "io.aether:client-server-work-api:0.0.102"
+    api "io.aether:common-api:0.0.102"
     api "io.aether:core:0.0.101"
 
     runtimeOnly "io.aether.crypto:sodium:0.0.101"
